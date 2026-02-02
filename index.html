@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BATALHA NAVAL - COMANDO TÁTICO</title>
+    <style>
+        :root {
+            --radar-green: #00ff41;
+            --radar-bg: #050505;
+            --ship-color: #008f11;
+            --hit-color: #ff3e3e;
+            --water-color: #003b00;
+            --border-color: #00ff41;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: var(--radar-bg);
+            color: var(--radar-green);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 10px;
+            text-transform: uppercase;
+        }
+
+        .header { text-align: center; border-bottom: 2px solid var(--radar-green); width: 100%; margin-bottom: 20px; }
+        
+        /* PORTO - Onde os barcos ficam */
+        .harbor {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            background: #111;
+            padding: 15px;
+            border: 1px solid var(--radar-green);
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .ship-card {
+            padding: 8px;
+            border: 1px solid var(--radar-green);
+            cursor: pointer;
+            font-size: 0.8em;
+            text-align: center;
+        }
+
+        .ship-card.selected { background: var(--radar-green); color: black; }
+        .ship-card.disabled { opacity: 0.3; cursor: not-allowed; border-color: #444; }
+
+        .game-container {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .board-wrapper h3 { font-size: 0.9em; text-shadow: 0 0 5px var(--radar-green); }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 25px repeat(10, 30px);
+            grid-template-rows: 25px repeat(10, 30px);
+            gap: 1px;
+            background-color: var(--border-color);
+            border: 1px solid var(--border-color);
+        }
+
+        .cell {
+            width: 30px;
+            height: 30px;
+            background-color: black;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 1rem;
+            user-select: none;
+        }
+
+        /* Coordenadas */
+        .coord { background: black; color: var(--radar-green); font-size: 0.7rem; font-weight: bold; }
+
+        /* Estados */
+        .ship-placed { background-color: var(--ship-color); }
+        .hit-cell { color: var(--hit-color); text-shadow: 0 0 5px red; }
+        .water-cell { color: #555; }
+        .sunk-cell { background-color: var(--hit-color); color: white; }
+
+        .controls { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+        button {
+            padding: 10px;
+            background: transparent;
+            border: 1px solid var(--radar-green);
+            color: var(--radar-green);
+            cursor: pointer;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+        }
+        button:active { background: var(--radar-green); color: black; }
+
+        .status-bar { margin-top: 15px; font-size: 0.8em; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>BATALHA NAVAL</h1>
+    </div>
+
+    <div id="harbor" class="harbor">
+        <div class="ship-card" onclick="selectShip('porta-avioes', 5, this)">PORTA-AVIÕES (5)</div>
+        <div class="ship-card" onclick="selectShip('encouracado', 4, this)">ENCOURAÇADO (4)</div>
+        <div class="ship-card" onclick="selectShip('submarino', 3, this)">SUBMARINO (3)</div>
+        <div class="ship-card" onclick="selectShip('barco', 1, this)">BARCO (1)</div>
+    </div>
+
+    <div class="controls">
+        <button onclick="toggleOrientation()">ROTAÇÃO: <span id="orientation-label">HORIZONTAL</span></button>
+        <button onclick="resetGame()" style="border-color: red; color: red;">RESET TOTAL</button>
+    </div>
+
+    <div class="game-container">
+        <div class="board-wrapper">
+            <h3>[ MINHA FROTA ]</h3>
+            <div id="fleet-grid" class="grid"></div>
+        </div>
+        <div class="board-wrapper">
+            <h3>[ ATAQUE AO ALVO ]</h3>
+            <div id="attack-grid" class="grid"></div>
+        </div>
+    </div>
+
+    <div id="msg" class="status-bar">SELECIONE UM NAVIO NO PORTO</div>
+
+    <script>
+        const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+        let selectedShip = null;
+        let orientation = 'H'; // H ou V
+        
+        // Limites da frota
+        const fleetLimits = { 'porta-avioes': 1, 'encouracado': 2, 'submarino': 2, 'barco': 3 };
+        const fleetCurrent = { 'porta-avioes': 0, 'encouracado': 0, 'submarino': 0, 'barco': 0 };
+
+        function toggleOrientation() {
+            orientation = orientation === 'H' ? 'V' : 'H';
+            document.getElementById('orientation-label').textContent = orientation === 'H' ? 'HORIZONTAL' : 'VERTICAL';
+        }
+
+        function selectShip(type, size, el) {
+            if (fleetCurrent[type] >= fleetLimits[type]) {
+                alert("LIMITE DESTE MODELO ATINGIDO!");
+                return;
+            }
+            document.querySelectorAll('.ship-card').forEach(card => card.classList.remove('selected'));
+            selectedShip = { type, size };
+            el.classList.add('selected');
+            document.getElementById('msg').textContent = `POSICIONE O ${type.toUpperCase()} NO MAPA`;
+        }
+
+        function createGrid(containerId, isPlanning) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+            container.appendChild(Object.assign(document.createElement('div'), {className: 'cell coord'}));
+
+            for (let i = 1; i <= 10; i++) {
+                const num = document.createElement('div');
+                num.className = 'cell coord';
+                num.textContent = i;
+                container.appendChild(num);
+            }
+
+            for (let i = 0; i < 10; i++) {
+                const letter = document.createElement('div');
+                letter.className = 'cell coord';
+                letter.textContent = letters[i];
+                container.appendChild(letter);
+
+                for (let j = 0; j < 10; j++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = i;
+                    cell.dataset.col = j;
+                    cell.addEventListener('click', () => isPlanning ? attemptPlaceShip(i, j) : handleAttack(cell));
+                    container.appendChild(cell);
+                }
+            }
+        }
+
+        function attemptPlaceShip(r, c) {
+            if (!selectedShip) return;
+
+            const cellsToFill = [];
+            for (let i = 0; i < selectedShip.size; i++) {
+                const row = orientation === 'H' ? r : r + i;
+                const col = orientation === 'H' ? c + i : c;
+
+                if (row > 9 || col > 9 || !isSpaceClear(row, col)) {
+                    alert("VIOLAÇÃO DE ESPAÇO: ÁREA OCUPADA OU FORA DO MAPA!");
+                    return;
+                }
+                cellsToFill.push({row, col});
+            }
+
+            cellsToFill.forEach(pos => {
+                const cell = document.querySelector(`#fleet-grid [data-row="${pos.row}"][data-col="${pos.col}"]`);
+                cell.classList.add('ship-placed');
+            });
+
+            fleetCurrent[selectedShip.type]++;
+            if (fleetCurrent[selectedShip.type] >= fleetLimits[selectedShip.type]) {
+                document.querySelector('.ship-card.selected').classList.add('disabled');
+                selectedShip = null;
+            }
+            document.getElementById('msg').textContent = "NAVIO POSICIONADO COM SUCESSO.";
+        }
+
+        // REGRA DE OURO: Verifica se a célula e todas as 8 ao redor estão vazias
+        function isSpaceClear(r, c) {
+            for (let i = r - 1; i <= r + 1; i++) {
+                for (let j = c - 1; j <= c + 1; j++) {
+                    if (i >= 0 && i <= 9 && j >= 0 && j <= 9) {
+                        const neighbor = document.querySelector(`#fleet-grid [data-row="${i}"][data-col="${j}"]`);
+                        if (neighbor.classList.contains('ship-placed')) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function handleAttack(cell) {
+            // Ciclo de estados para Mobile: Vazio -> Água -> Fogo -> Afundou -> Vazio
+            if (!cell.classList.contains('water-cell') && cell.textContent === "") {
+                cell.textContent = "X";
+                cell.classList.add('water-cell');
+            } else if (cell.classList.contains('water-cell')) {
+                cell.textContent = "💣";
+                cell.classList.remove('water-cell');
+                cell.classList.add('hit-cell');
+            } else if (cell.classList.contains('hit-cell')) {
+                cell.textContent = "🔥";
+                cell.classList.remove('hit-cell');
+                cell.classList.add('sunk-cell');
+            } else {
+                cell.textContent = "";
+                cell.classList.remove('sunk-cell');
+            }
+        }
+
+        function resetGame() {
+            if (confirm("REINICIAR TODO O SISTEMA?")) location.reload();
+        }
+
+        createGrid('fleet-grid', true);
+        createGrid('attack-grid', false);
+    </script>
+</body>
+</html>
